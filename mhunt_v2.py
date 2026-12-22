@@ -2,7 +2,9 @@
 
 Follows the Molecule Hunt project slides (Project_Molecule_Hunt.pptx):
   data    FPbase fluorescent proteins and dyes, plus dyes you enter by hand in
-          dyes_by_hand.csv; every row keeps the source of its numbers
+          dyes_by_hand.csv; every row keeps the source of its numbers.
+          PDB structures come from FPbase, or from an RCSB sequence search
+          for proteins in the corner or that might cool, if FPbase lists none
   tests   1 quantum yield, 2 Stokes shift and pump absorption,
           3 re-absorption, 4 photostability (where measured)
   score   Lesson 2 cooling efficiency = QY x (E_glow / E_pump) - 1, using the
@@ -33,6 +35,9 @@ from urllib.request import Request, urlopen
 HC = 1239.84193  # photon energy (eV) = HC / wavelength (nm)
 K_B = 8.617333e-5  # Boltzmann constant (eV per kelvin)
 FPBASE = "https://www.fpbase.org"
+RCSB_SEARCH = "https://search.rcsb.org/rcsbsearch/v2/query?json="
+RCSB_PAGE = "https://www.rcsb.org/structure/"
+MAX_RCSB_SEARCHES = 100  # keeps a run with a very wide corner from taking many minutes
 HERE = Path(__file__).resolve().parent
 OLIGOMERS = {"m": "monomer", "d": "dimer", "td": "tandem dimer", "wd": "weak dimer", "t": "tetramer"}
 FAMOUS = ("EGFP", "mCherry", "mTurquoise2", "mNeonGreen", "avGFP")
@@ -48,8 +53,9 @@ COLUMNS = {
     "shift_kT": 2, "glow_nm": 1, "glow_from": None, "pump_nm": 1,
     "pump_absorption": 4, "pump_ext_coeff": 0, "self_absorption": 4,
     "reabsorption_ratio": 2, "ext_coeff": 0, "bleach_half_time_s": 1,
-    "oligomer": None, "environment": None, "source": None, "source_url": None,
-    "reference": None, "structure": None, "notes": None,
+    "oligomer": None, "environment": None, "pdb_ids": None, "rcsb_link": None,
+    "pdb_match": None, "pubchem_link": None, "source": None, "source_url": None,
+    "reference": None, "notes": None,
 }
 
 
@@ -136,7 +142,8 @@ class Downloader:
             headers = {"User-Agent": "Molecule-Hunt-Project/2.0", "Content-Type": "application/json"}
             try:
                 with urlopen(Request(url, data=body, headers=headers), timeout=120) as response:
-                    result = json.load(response)
+                    raw = response.read()
+                result = json.loads(raw) if raw.strip() else None  # RCSB sends no body when nothing matches
             except HTTPError as error:
                 detail = error.read()[:300].decode(errors="replace")
                 raise ValueError(f"{url} answered HTTP {error.code}: {detail}") from None
@@ -156,9 +163,9 @@ def new_row(name, kind, origin, ex, em, qy, **extra):
     row = {
         "name": name, "type": kind, "origin": origin, "abs_peak_nm": ex, "em_peak_nm": em,
         "qy": qy, "qy_uncertainty": None, "ext_coeff": None, "bleach_half_time_s": None,
-        "oligomer": "", "environment": "not stated", "source": "", "source_url": "",
-        "reference": "", "structure": "", "sequence": "", "absorption": None,
-        "emission": None, "notes": [],
+        "oligomer": "", "environment": "not stated", "pdb_ids": "", "rcsb_link": "",
+        "pdb_match": "", "pubchem_link": "", "source": "", "source_url": "", "reference": "",
+        "sequence": "", "absorption": None, "emission": None, "notes": [],
     }
     row.update(extra)
     return row
@@ -166,6 +173,85 @@ def new_row(name, kind, origin, ex, em, qy, **extra):
 
 def pubchem(name):
     return "https://pubchem.ncbi.nlm.nih.gov/#query=" + quote(name)
+
+
+def structure_columns(ids, match):
+    """The pdb_ids, rcsb_link and pdb_match columns; the link goes to the first id."""
+    ids = [pdb_id.upper() for pdb_id in ids]
+    return {"pdb_ids": "; ".join(ids), "rcsb_link": RCSB_PAGE + ids[0] if ids else "", "pdb_match": match}
+
+
+def rcsb_search_url(sequence):
+    """RCSB search for structures at least 90% identical to a protein sequence."""
+    query = {
+        "query": {"type": "terminal", "service": "sequence", "parameters": {
+            "evalue_cutoff": 1e-10, "identity_cutoff": 0.9, "sequence_type": "protein", "value": sequence}},
+        "request_options": {"scoring_strategy": "sequence", "results_verbosity": "verbose",
+                            "paginate": {"start": 0, "rows": 25}},
+        "return_type": "polymer_entity",  # unlike "entry", this says how well each one matches
+    }
+    return RCSB_SEARCH + quote(json.dumps(query, separators=(",", ":")))
+
+
+def percent(fraction):
+    return f"{100 * fraction:.1f}".removesuffix(".0") + "%"
+
+
+def closest_structures(found, length, most=5):
+    """The best-matching PDB ids from an RCSB sequence search, and how well they match."""
+    hits = []
+    for result in (found or {}).get("result_set", []):
+        for service in result.get("services", []):
+            for node in service.get("nodes", []):
+                for match in node.get("match_context", []):
+                    identity = match.get("sequence_identity", 0)
+                    aligned, other = match.get("alignment_length", 0), match.get("subject_length", 0)
+                    # Keep structures that contain most of this protein, or that this protein contains
+                    # most of (such as one half of a tandem dimer; tags can make up the rest).
+                    if identity >= 0.9 and (aligned >= 0.9 * length or aligned >= 0.8 * other):
+                        same = round(identity * min(1.0, aligned / length), 3)
+                        entry = result["identifier"].split("_")[0]
+                        # Ties go to the structure with the fewest extra amino acids, such as tags.
+                        hits.append((-same, other - aligned, entry, identity, aligned))
+    if not hits:
+        return [], "RCSB: no structure at least 90% identical"
+    hits.sort()
+    best, _, _, identity, aligned = hits[0]
+    ids = list(dict.fromkeys(hit[2] for hit in hits if hit[0] == best))[:most]
+    if identity >= 0.9995 and aligned >= length:
+        return ids, "RCSB: identical sequence"
+    if aligned >= 0.9 * length:
+        return ids, f"RCSB: {percent(-best)} identical"
+    return ids, f"RCSB: {percent(identity)} identical over {aligned} of its {length} amino acids"
+
+
+def find_structures(rows, fetch):
+    """Search RCSB for proteins in the corner or that might cool, if FPbase lists no structure.
+
+    Returns why rcsb.org could not be searched, or None if it could."""
+    problem, searches = None, 0
+    for row in rows:
+        if row["origin"] != "FPbase protein" or row["pdb_ids"]:
+            continue
+        if not row["in_corner"] and row["verdict"] == "heats":
+            reason = "outside corner and heats"
+        elif not row["sequence"]:
+            reason = "no sequence"
+        elif problem:
+            reason = "rcsb.org failed"
+        elif searches >= MAX_RCSB_SEARCHES:
+            reason = f"over the {MAX_RCSB_SEARCHES}-search limit"
+        else:
+            searches += 1
+            try:
+                found = fetch(rcsb_search_url(row["sequence"]))
+            except (OSError, ValueError) as error:  # network or server trouble: keep FPbase's list
+                problem, reason = str(error), "rcsb.org failed"
+            else:
+                row.update(structure_columns(*closest_structures(found, len(row["sequence"]))))
+                continue
+        row["pdb_match"] = f"not searched ({reason})"
+    return problem
 
 
 def protein_spectra(entries, ex_max, em_max):
@@ -217,7 +303,7 @@ def load_proteins(fetch):
             source="FPbase",
             source_url=FPBASE + record["url"],
             reference=f"https://doi.org/{detail['doi']}" if detail.get("doi") else "",
-            structure=f"https://www.rcsb.org/structure/{pdb[0]}" if pdb else "",
+            **structure_columns(pdb, "listed on FPbase" if pdb else ""),
             sequence=detail.get("seq") or "",
             absorption=absorption,
             emission=emission,
@@ -255,7 +341,7 @@ def load_dyes(fetch):
             source="FPbase",
             source_url=f"{FPBASE}/spectra/?s={','.join(ids)}" if ids else FPBASE + "/graphql/",
             reference=f"https://doi.org/{doi}" if doi else dye.get("url") or "",
-            structure=pubchem(state["name"]),
+            pubchem_link=pubchem(state["name"]),
             absorption=to_spectrum(points.get(str(absorbing["id"])) if absorbing else None, ex),
             emission=to_spectrum(points.get(str(spectra["EM"]["id"])) if "EM" in spectra else None, em),
         ))
@@ -300,7 +386,7 @@ def load_hand_entered(path):
                 qy_uncertainty=error,
                 environment=(record.get("environment") or "").strip() or "not stated",
                 source=source or "MISSING",
-                structure=pubchem(name),
+                pubchem_link=pubchem(name),
                 notes=[] if source else ["no source given: every number needs one"],
             ))
     return rows, missing
@@ -508,7 +594,7 @@ def shown_path(path):
         return str(path)
 
 
-def print_report(rows, top, settings, kT, dates, missing, table, plots):
+def print_report(rows, top, settings, kT, dates, missing, table, plots, rcsb_problem=None):
     origins = Counter(r["origin"] for r in rows)
     corner = [r for r in rows if r["in_corner"]]
     families = Counter(r["family"] for r in corner)
@@ -561,6 +647,9 @@ def print_report(rows, top, settings, kT, dates, missing, table, plots):
                       "peak and pump absorption is unknown.")
     if missing:
         checks.append(f"Still to look up in {settings.dyes.name}: {', '.join(missing)}.")
+    if rcsb_problem:
+        checks.append(f"Could not search rcsb.org for 3D structures ({rcsb_problem}); "
+                      "run again later to fill in pdb_ids.")
     checks.append("Spot-check each top candidate against its original paper (reference column).")
     print("\nCheck next:")
     for check in checks:
@@ -622,12 +711,14 @@ def main(argv=None):
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
     top = shortlist(rows, settings.top)
+    # A separate downloader keeps RCSB dates out of the "FPbase data downloaded" line.
+    rcsb_problem = find_structures(rows, Downloader(settings.out_dir / "downloads", settings.refresh).get)
 
     settings.out_dir.mkdir(parents=True, exist_ok=True)
     table = settings.out_dir / "mhunt_table.csv"
     write_table(rows, table)
     plots = make_plots(rows, top, settings, kT, settings.out_dir)
-    print_report(rows, top, settings, kT, downloader.dates, missing, table, plots)
+    print_report(rows, top, settings, kT, downloader.dates, missing, table, plots, rcsb_problem)
 
 
 if __name__ == "__main__":

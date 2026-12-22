@@ -26,10 +26,16 @@ What it does:
    `QY × E_glow ÷ E_pump − 1`, pumping 1 kT below the average glow.
 4. **Groups families**, so near-copies (td-, ox-, point mutants) don't fill the
    top list, then prints the top 5 and what to check next.
+5. **Finds 3D structures**: the Protein Data Bank (PDB) entries FPbase lists
+   for each protein. If FPbase lists none for a protein in the corner, or one
+   that might cool, it searches rcsb.org for structures at least 90% identical.
 
 Outputs in `results/`: `mhunt_table.csv`, `population.png` (QY against Stokes
 shift for every molecule) and `shortlist.png` (top candidates' QY against the
-QY needed to cool).
+QY needed to cool). A copy of the latest results is kept in the repository, so
+you can look at them on GitHub without running anything. The saved downloads
+in `results/downloads/` (about 8 MB) are left out; the script downloads them
+again when needed.
 
 Options, with defaults: `--min-qy 0.9`, `--max-shift 60` (meV),
 `--pump-kt 1`, `--temperature 300` (K), `--qy-uncertainty 0.005`, `--top 5`,
@@ -68,8 +74,11 @@ blank are listed as dyes to look up. If two sources disagree, add a row for each
 | `bleach_half_time_s` | FPbase photobleaching half-time in seconds; conditions differ between measurements |
 | `oligomer` | Monomer, dimer, tetramer and so on |
 | `environment` | Where it was measured: solvent, or protein in buffer |
+| `pdb_ids` | PDB entries for the protein's 3D structure, best match first (up to 5) |
+| `rcsb_link` | The rcsb.org page of the first entry in `pdb_ids` |
+| `pdb_match` | How the entries were found: `listed on FPbase`; `RCSB: identical sequence`; `RCSB: 97.4% identical` (a close variant); `RCSB: 100% identical over 213 of its 485 amino acids` (a structure of one part, such as half of a tandem dimer); `RCSB: no structure at least 90% identical`; or `not searched (outside corner and heats)` |
+| `pubchem_link` | PubChem search for a dye's chemical structure |
 | `source`, `source_url`, `reference` | Where the numbers came from: database page, plus the primary paper or manufacturer page |
-| `structure` | RCSB PDB structure (proteins) or PubChem search (dyes) |
 | `notes` | Warnings, such as a missing spectrum or a QY listed as 1.00 |
 
 ### Assumptions to state in your talk
@@ -92,6 +101,11 @@ blank are listed as dyes to look up. If two sources disagree, add a row for each
 - The efficiency is an ideal upper limit: it ignores re-absorption, background
   absorption and light escape. A positive value does not prove cooling.
 - Families come from sequences alone; check that each grouping makes sense.
+- **3D structures** listed on FPbase are used as they are. Otherwise rcsb.org
+  is searched by sequence, only for proteins in the corner or that might cool
+  (at most 100 per run), to keep runs fast. Percentages compare the structure
+  with the whole FPbase sequence; anything below 100% is a closely related
+  protein, not this exact one.
 
 ## Earlier scripts
 
@@ -103,5 +117,6 @@ blank are listed as dyes to look up. If two sources disagree, add a row for each
 
 Sources: [FPbase API](https://www.fpbase.org/api/),
 [UniProt API](https://www.uniprot.org/help/api),
-[RCSB Data API](https://data.rcsb.org/), and
+[RCSB Data API](https://data.rcsb.org/),
+[RCSB Search API](https://search.rcsb.org/), and
 [laser cooling overview](https://usna.edu/Users/physics/mungan/Publications/Pub-Laser-Cooling.php).

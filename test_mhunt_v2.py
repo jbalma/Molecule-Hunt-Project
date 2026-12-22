@@ -72,6 +72,68 @@ class RankingTests(unittest.TestCase):
         self.assertEqual([r["name"] for r in mh.shortlist(rows, 5)], ["a1", "b"])
 
 
+def rcsb_hit(entry, identity, aligned, subject):
+    return {"identifier": entry + "_1", "services": [{"nodes": [{"match_context": [
+        {"sequence_identity": identity, "alignment_length": aligned, "subject_length": subject}]}]}]}
+
+
+def fpbase_protein(name, in_corner, pdb=(), verdict="heats"):
+    row = mh.new_row(name, "protein", "FPbase protein", 500, 510, 0.95, sequence="MSKGEELFTG",
+                     **mh.structure_columns(list(pdb), "listed on FPbase" if pdb else ""))
+    row["in_corner"], row["verdict"] = in_corner, verdict
+    return row
+
+
+class StructureTests(unittest.TestCase):
+    def test_rcsb_matches_are_labeled_by_how_similar_they_are(self):
+        cases = [
+            # Identical structures are listed best-fitting first; the 95% one is left out.
+            ([rcsb_hit("7YAO", 1.0, 232, 260), rcsb_hit("6S67", 1.0, 232, 232), rcsb_hit("1ABC", 0.95, 232, 232)],
+             232, (["6S67", "7YAO"], "RCSB: identical sequence")),
+            ([rcsb_hit("7LG4", 0.978, 237, 242)], 238, (["7LG4"], "RCSB: 97.4% identical")),
+            ([rcsb_hit("8BXT", 1.0, 213, 217)], 485,  # one half of a tandem dimer
+             (["8BXT"], "RCSB: 100% identical over 213 of its 485 amino acids")),
+            ([rcsb_hit("9FEM", 0.927, 240, 242), rcsb_hit("5LTQ", 0.982, 234, 269)], 473,  # 5LTQ has a tag
+             (["5LTQ"], "RCSB: 98.2% identical over 234 of its 473 amino acids")),
+            ([rcsb_hit("9ZZZ", 1.0, 100, 600)], 232, ([], "RCSB: no structure at least 90% identical")),
+        ]
+        for hits, length, expected in cases:
+            self.assertEqual(mh.closest_structures({"result_set": hits}, length), expected)
+        self.assertEqual(mh.closest_structures(None, 230)[0], [])  # RCSB's empty "no matches" answer
+
+    def test_searches_only_candidates_fpbase_lists_no_structure_for(self):
+        rows = [fpbase_protein("listed", True, pdb=["4eul"]), fpbase_protein("searched", True),
+                fpbase_protein("outside", False), fpbase_protein("outside but cools", False, verdict="cools"),
+                mh.new_row("dye", "dye", "FPbase dye", 500, 510, 0.95)]
+        urls = []
+
+        def fetch(url):
+            urls.append(url)
+            return {"result_set": [rcsb_hit("6S67", 1.0, 10, 10)]}
+
+        self.assertIsNone(mh.find_structures(rows, fetch))
+        self.assertEqual(len(urls), 2)
+        self.assertEqual([(r["pdb_ids"], r["rcsb_link"], r["pdb_match"]) for r in rows], [
+            ("4EUL", "https://www.rcsb.org/structure/4EUL", "listed on FPbase"),
+            ("6S67", "https://www.rcsb.org/structure/6S67", "RCSB: identical sequence"),
+            ("", "", "not searched (outside corner and heats)"),
+            ("6S67", "https://www.rcsb.org/structure/6S67", "RCSB: identical sequence"),
+            ("", "", ""),
+        ])
+
+    def test_stops_searching_when_rcsb_cannot_be_reached(self):
+        rows = [fpbase_protein("a", True), fpbase_protein("b", True)]
+        urls = []
+
+        def fetch(url):
+            urls.append(url)
+            raise OSError("no internet")
+
+        self.assertEqual(mh.find_structures(rows, fetch), "no internet")
+        self.assertEqual(len(urls), 1)
+        self.assertEqual([r["pdb_match"] for r in rows], ["not searched (rcsb.org failed)"] * 2)
+
+
 class HandEnteredTests(unittest.TestCase):
     def read(self, lines):
         with tempfile.TemporaryDirectory() as folder:

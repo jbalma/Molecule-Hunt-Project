@@ -1,4 +1,4 @@
-# Made by mhunt_v2.py on every run, including about 8 MB of saved FPbase downloads
-results/
+# Saved FPbase and rcsb.org downloads (about 8 MB); mhunt_v2.py downloads them again when needed
+results/downloads/
 __pycache__/
 .DS_Store
