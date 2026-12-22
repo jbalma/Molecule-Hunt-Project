@@ -1,0 +1,12 @@
+name,type,environment,abs_peak_nm,em_peak_nm,qy,qy_uncertainty,source
+Rhodamine 6G,dye,ethanol,530,552,0.95,,Kubin & Fletcher 1982 (textbook example from the project slides: check the paper)
+rhodamine 101,dye,,,,,,
+rhodamine B,dye,,,,,,
+fluorescein,dye,,,,,,
+quinine sulfate,dye,,,,,,
+cresyl violet,dye,,,,,,
+coumarin 153,dye,,,,,,
+perylene,dye,,,,,,
+perylene diimide (pick one),dye,,,,,,
+BODIPY (pick one),dye,,,,,,
+Nile blue,dye,,,,,,

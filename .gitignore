@@ -1,0 +1,4 @@
+# Made by mhunt_v2.py on every run, including about 8 MB of saved FPbase downloads
+results/
+__pycache__/
+.DS_Store
