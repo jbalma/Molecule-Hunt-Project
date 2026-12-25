@@ -58,6 +58,7 @@ blank are listed as dyes to look up. If two sources disagree, add a row for each
 | `family` | Best-ranked relative; proteins sharing at least half their 5-letter sequence pieces (roughly 87% identical or more) form one family, and a protein without a sequence joins the one named before its last hyphen (mBaoJin-S134P joins mBaoJin) |
 | `in_corner` | Passes the filter: QY ≥ 0.9 and 0 < shift < 60 meV |
 | `verdict` | `cools` or `heats` when the whole QY ± uncertainty range is above or below `qy_needed`; otherwise `uncertain` |
+| `could_be_modified_to_cool` | A rough `Yes`/`No` screen: `Yes` if the QY gap to `qy_needed` is no more than 0.24 and the needed QY is below 1.0. A 0.24 increase was reported for one engineered fluorescent protein; this does not predict that a specific molecule can be improved that much. |
 | `qy`, `qy_uncertainty` | Quantum yield (photons out ÷ photons absorbed) and its uncertainty (±0.005 unless the source gives one) |
 | `qy_needed` | QY needed to break even at the pump wavelength: `E_pump ÷ E_glow` |
 | `qy_margin` | `qy − qy_needed`; positive means it could cool if the QY is right |
@@ -100,6 +101,14 @@ blank are listed as dyes to look up. If two sources disagree, add a row for each
   about 1% of the peak are near the noise level.
 - The efficiency is an ideal upper limit: it ignores re-absorption, background
   absorption and light escape. A positive value does not prove cooling.
+- `could_be_modified_to_cool` is only a rough potential flag, not a prediction.
+  It compares the molecule's QY gap to the 0.24 absolute increase reported
+  when computational design and directed evolution changed mRojoA (QY 0.02)
+  into mSandy1 (QY 0.26). That result is one fluorescent-protein example and
+  does not establish that the same gain is achievable for another protein or
+  any dye. `No` means the gap is larger than that benchmark, not that
+  improvement is impossible. The reference is
+  [Legault et al., *Chemical Science* (2022)](https://doi.org/10.1039/D1SC05088E).
 - Families come from sequences alone; check that each grouping makes sense.
 - **3D structures** listed on FPbase are used as they are. Otherwise rcsb.org
   is searched by sequence, only for proteins in the corner or that might cool

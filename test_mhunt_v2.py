@@ -23,6 +23,7 @@ class CoolingMathTests(unittest.TestCase):
         self.assertAlmostEqual(aaus["shift_meV"], 28.9, delta=0.1)
         self.assertAlmostEqual(aaus["shift_kT"], 1.1, delta=0.05)
         self.assertAlmostEqual(egfp["qy_needed"], 0.99, delta=0.002)
+        self.assertEqual(egfp["could_be_modified_to_cool"], "No")
         self.assertAlmostEqual(egfp["efficiency_pct"], -39.4, delta=0.3)
 
     def test_average_glow_averages_photon_energies(self):
@@ -46,6 +47,11 @@ class CoolingMathTests(unittest.TestCase):
             row = molecule("m", qy, 504, 510, uncertainty=uncertainty)
             mh.add_metrics(row, SETTINGS, KT)
             self.assertEqual(row["verdict"], expected)
+
+    def test_modification_potential_uses_demonstrated_qy_gain_as_a_rough_limit(self):
+        self.assertEqual(mh.could_be_modified_to_cool({"qy": 0.75, "qy_needed": 0.99}), "Yes")
+        self.assertEqual(mh.could_be_modified_to_cool({"qy": 0.74, "qy_needed": 0.99}), "No")
+        self.assertEqual(mh.could_be_modified_to_cool({"qy": 0.99, "qy_needed": 1.0}), "No")
 
     def test_uncertainty_is_shown_without_rounding(self):
         self.assertEqual([mh.plus_minus(u) for u in (0.05, 0.005, 0.0005)], ["0.05", "0.005", "0.0005"])

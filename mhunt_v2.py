@@ -38,6 +38,8 @@ FPBASE = "https://www.fpbase.org"
 RCSB_SEARCH = "https://search.rcsb.org/rcsbsearch/v2/query?json="
 RCSB_PAGE = "https://www.rcsb.org/structure/"
 MAX_RCSB_SEARCHES = 100  # keeps a run with a very wide corner from taking many minutes
+# Largest absolute QY increase reported in the cited engineered-FP example.
+MAX_DEMONSTRATED_QY_GAIN = 0.24
 HERE = Path(__file__).resolve().parent
 OLIGOMERS = {"m": "monomer", "d": "dimer", "td": "tandem dimer", "wd": "weak dimer", "t": "tetramer"}
 FAMOUS = ("EGFP", "mCherry", "mTurquoise2", "mNeonGreen", "avGFP")
@@ -48,7 +50,8 @@ DYE_QUERY = (
 # Table columns and the decimals kept for each (None = text).
 COLUMNS = {
     "rank": None, "name": None, "type": None, "family": None, "in_corner": None,
-    "verdict": None, "qy": 3, "qy_uncertainty": 6, "qy_needed": 4, "qy_margin": 4,
+    "verdict": None, "could_be_modified_to_cool": None,
+    "qy": 3, "qy_uncertainty": 6, "qy_needed": 4, "qy_margin": 4,
     "efficiency_pct": 2, "abs_peak_nm": 1, "em_peak_nm": 1, "shift_meV": 1,
     "shift_kT": 2, "glow_nm": 1, "glow_from": None, "pump_nm": 1,
     "pump_absorption": 4, "pump_ext_coeff": 0, "self_absorption": 4,
@@ -125,6 +128,14 @@ def self_absorption(absorption, emission):
     weights = emission.weights()
     met = sum((absorption.at(x) or 0.0) * w for x, w in zip(emission.x, weights))
     return met / sum(weights)
+
+
+def could_be_modified_to_cool(row):
+    """A rough yes/no based on the largest QY gain reported for one engineered FP."""
+    needed, qy = row["qy_needed"], row["qy"]
+    required_gain = max(0.0, needed - qy)
+    possible = needed < 1 and required_gain <= MAX_DEMONSTRATED_QY_GAIN + 1e-12
+    return "Yes" if possible else "No"
 
 
 class Downloader:
@@ -409,6 +420,7 @@ def add_metrics(row, settings, kT):
     pump = glow - settings.pump_kt * kT
     row["glow_nm"], row["pump_nm"] = HC / glow, HC / pump
     row["qy_needed"] = pump / glow
+    row["could_be_modified_to_cool"] = could_be_modified_to_cool(row)
     row["efficiency_pct"] = 100 * (qy * glow / pump - 1)
     if row["qy_uncertainty"] is None:
         row["qy_uncertainty"] = settings.qy_uncertainty
@@ -510,7 +522,7 @@ def tidy(value, digits):
 
 def write_table(rows, path):
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(COLUMNS))
+        writer = csv.DictWriter(handle, fieldnames=list(COLUMNS), lineterminator="\n")
         writer.writeheader()
         for row in rows:
             writer.writerow({key: tidy(row.get(key), digits) for key, digits in COLUMNS.items()})
